@@ -114,7 +114,7 @@ public class JarLoader {
             if (asset) {
                 File file = Download.create(jar, Path.jar(jar)).get();
                 if (Path.exists(file) && (hash.isEmpty() || verify(file, hashType, hash))) load(key, file);
-            } else if (jar.startsWith("https")) {
+            } else if (jar.startsWith("http")) {
                 if (hash.isEmpty()) {
                     SpiderDebug.log("jar", "rejected remote jar without ;sha256;/;md5; key=%s url=%s", key, jar);
                     return;

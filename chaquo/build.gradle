@@ -13,6 +13,7 @@ android {
         targetSdk libs.versions.targetSdk.get().toInteger()
         python {
             version = "3.10"
+            buildPython "C:/Users/suyohe/.local/bin/python3.10.exe"
             pip {
                 install("-r", "requirements.txt")
             }
