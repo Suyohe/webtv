@@ -2,6 +2,9 @@
 
 > 这份文档是自包含的。任何人在任何一台电脑上，按顺序做完就能构建出可安装的 APK。
 > 不需要知道这个 fork 的历史，也不需要阅读其它文档。
+>
+> **构建范围：只打手机全量包和电视全量包，均用 `universal` 同时兼容 v7 / v8，其余变体不构建。**
+> **打包前必须先预检原作者更新与 local 本地改动的冲突；有冲突或影响功能就不打包。**
 
 ---
 
@@ -191,13 +194,42 @@ buildPython "C:/Users/suyohe/.local/bin/python3.10.exe"
 
 ## 5. 构建
 
+**只打包两个包：手机全量包和电视全量包，均使用 `universal` ABI（同时支持 `armeabi-v7a` 和 `arm64-v8a`）。** 其它 flavor（lite / arm64_v8a / armeabi_v7a）不需要构建。
+
+### 打包前必做：先检查作者更新与本地改动的冲突
+
+**每次打包前都要先同步并预检：确认上游原作者的新改动和我们 `local` 上的 3 处改动没有冲突、没有影响功能。有冲突或拿不准就不打包，先解决冲突并验证功能后再打。**
+
+```bash
+cd <项目根目录>
+
+git fetch upstream --prune
+git log --oneline local..upstream/main        # 看作者有没有新提交
+
+git stash push -- LOCAL-BUILD.md              # 文档有未提交改动时先暂存
+git checkout main
+git merge --ff-only upstream/main
+git checkout local
+git rebase main                               # 有冲突会停在这里
+git stash pop                                 # 恢复文档改动
+```
+
+判断标准：
+
+- `git rebase main` 报冲突 → **立即停止打包**，按第 6 节的原则解决冲突，确认 `JarLoader` 放行 `http`、缓存逻辑包在 `playerContent` 最外层、`buildPython` 路径仍正确，再继续
+- 没报冲突，但上游改动了上述 3 个文件的功能语义 → 先人工核对是否影响功能，**没确认前不打包**
+- 只有 CHANGELOG / README / 无关代码更新 → 可以继续打包
+
+确认无冲突、功能不受影响后，再执行下面的构建命令。
+
 ```bash
 cd <项目根目录>
 
 export JAVA_HOME="<JDK17 路径>"
 
 "<Gradle 9.6.1 路径>/bin/gradle.bat" \
-  :app:assembleMobileFullArm64_v8aRelease \
+  :app:assembleMobileFullUniversalRelease \
+  :app:assembleLeanbackFullUniversalRelease \
   --console=plain
 ```
 
@@ -207,7 +239,8 @@ export JAVA_HOME="<JDK17 路径>"
 cd /d/Development/Android/webtv
 export JAVA_HOME="D:/Development/Java/jdk-17.0.21.1+2"
 "D:/Development/Tools/gradle/gradle-9.6.1/bin/gradle.bat" \
-  :app:assembleMobileFullArm64_v8aRelease --console=plain
+  :app:assembleMobileFullUniversalRelease \
+  :app:assembleLeanbackFullUniversalRelease --console=plain
 ```
 
 - **首次构建约 8~12 分钟**（含依赖下载 + Chaquopy pip + R8 混淆）
@@ -216,22 +249,27 @@ export JAVA_HOME="D:/Development/Java/jdk-17.0.21.1+2"
 
 ### 产物
 
-```
-app/build/outputs/apk/mobileFullArm64_v8a/release/mobile-arm64_v8a.apk
-```
+| 包 | 构建任务 | APK 路径 |
+|----|----------|----------|
+| 手机全量包 | `:app:assembleMobileFullUniversalRelease` | `app/build/outputs/apk/mobileFullUniversal/release/mobile-universal.apk` |
+| 电视全量包 | `:app:assembleLeanbackFullUniversalRelease` | `app/build/outputs/apk/leanbackFullUniversal/release/leanback-universal.apk` |
 
 复制出来并改名：
 
 ```bash
-cp app/build/outputs/apk/mobileFullArm64_v8a/release/mobile-arm64_v8a.apk \
-   "D:/Development/Android/webtv-$(date +%Y%m%d).apk"
+D=webtv-$(date +%Y%m%d)
+cp app/build/outputs/apk/mobileFullUniversal/release/mobile-universal.apk \
+   "D:/Development/Android/${D}-mobile-universal.apk"
+cp app/build/outputs/apk/leanbackFullUniversal/release/leanback-universal.apk \
+   "D:/Development/Android/${D}-tv-universal.apk"
 ```
 
-### 为什么必须是 `mobileFullArm64_v8a`
+### 为什么是 `full` + `universal`
 
-- `mobile`：手机端。`leanback` 是电视端，UI 和投屏方向都不一样
+- `mobile` = 手机端，`leanback` = 电视端，两者 UI 和投屏方向不同，所以各打一个
 - `full`：必须。`lite` 版用空桩替代了 Python 运行时，`csp_*` 源会直接返回空，导致首页空白
-- `arm64_v8a`：现在手机基本都是 arm64。不确定就用 `universal`（体积大 30MB 左右）
+- `universal`：同时包含 `armeabi-v7a` 和 `arm64-v8a`。只打 `arm64_v8a` 的包在老电视上会直接装不上/打不开，家里电视是 v7 架构时必须用 universal
+- **取舍**：项目 `app/build.gradle` 只给 `full + arm64_v8a` 注入 MPV 原生库，universal 不带 MPV 内核；EXO / IJK 内核仍可用。体积比单 ABI 大约多 30MB
 
 ---
 
@@ -372,8 +410,10 @@ git ls-files | grep -E "local.properties|\.jks$"   # 应该没有输出
 
 | 场景 | 命令 |
 |------|------|
-| 构建 | `gradle.bat :app:assembleMobileFullArm64_v8aRelease` |
-| 产物 | `app/build/outputs/apk/mobileFullArm64_v8a/release/mobile-arm64_v8a.apk` |
+| 打包前冲突预检 | `git fetch upstream --prune && git stash push -- LOCAL-BUILD.md && git checkout main && git merge --ff-only upstream/main && git checkout local && git rebase main && git stash pop`（有冲突就不打包） |
+| 构建（只打手机 + 电视全量包，v7+v8） | `gradle.bat :app:assembleMobileFullUniversalRelease :app:assembleLeanbackFullUniversalRelease` |
+| 手机产物 | `app/build/outputs/apk/mobileFullUniversal/release/mobile-universal.apk` |
+| 电视产物 | `app/build/outputs/apk/leanbackFullUniversal/release/leanback-universal.apk` |
 | 同步作者 | `git fetch upstream && git checkout main && git merge --ff-only upstream/main && git checkout local && git rebase main` |
 | 看缓存命中 | `adb logcat -s SpiderDebug \| grep "cache hit"` |
 | 检查密码泄露 | `git ls-files \| grep -E "local.properties\|\.jks$"` |
