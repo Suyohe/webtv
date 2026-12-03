@@ -146,7 +146,7 @@ public class SiteApi {
     }
 
     private static final int PLAYER_CACHE_MAX = 200;
-    private static final long PLAYER_CACHE_TTL_MS = 10 * 60 * 1000L;
+    private static final long PLAYER_CACHE_TTL_MS = 3 * 60 * 1000L;
     private static final Map<String, String> PLAYER_CACHE = Collections.synchronizedMap(new LinkedHashMap<String, String>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
